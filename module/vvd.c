@@ -16,11 +16,31 @@ static void vvd_remove(struct platform_device *pdev)
 	pr_info("vvd_remove: called\n");
 }
 
+static int vvd_suspend(struct device *dev)
+{
+	pr_info("vvd_suspend: device is suspending\n");
+	return 0;
+}
+
+static int vvd_resume(struct device *dev)
+{
+	pr_info("vvd_resume: device is resuming\n");
+	return 0;
+}
+
+
+static const struct dev_pm_ops vvd_pm_ops = {
+	.suspend = vvd_suspend,
+	.resume = vvd_resume,
+
+};
+
 static struct platform_driver vvd_driver = {
 	.probe = vvd_probe,
 	.remove = vvd_remove,
 	.driver = {
 		.name = "vincent-virtual-device", /* Must exactly matches the device name */
+		.pm = &vvd_pm_ops,
 	},
 };
 
