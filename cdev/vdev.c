@@ -35,6 +35,25 @@ static int __init vdev_init(void)
 {
 	int ret;
 
+	/* 1. Dynamicly allocate the device number */
+	if (alloc_chrdev_region(&vdev_num, 0, 1, DEVICE_NAME))
+		return -EFAULT;
+
+	int major = MAJOR(vdev_num);
+	int minor = MINOR(vdev_num);
+
+	pr_info("vdev: allocated device number %d :  %d\n", major, minor);
+
+	/* 2. Initial cdev with defined file_operations */
+	cdev_init(&vdev_cdev, &vdev_fops);
+
+	/* 3. Register cdev into the kernel character device subsystem */
+	if (cdev_add(&vdev_cdev, vdev_num, 1)){
+		/* unregister the device from kernel is add cdev failed */
+		unregister_chrdev_region(vdev_num, 1);
+		return -EFAULT;
+	}
+
 	pr_info("vdev: module initialized\n");
 
 	return 0;
@@ -42,6 +61,12 @@ static int __init vdev_init(void)
 
 static void __exit vdev_exit(void)
 {
+	/* Delete the device */
+	cdev_del(&vdev_cdev);
+
+	/* unregister the device form kernel character device subsystem */
+	unregister_chrdev_region(vdev_num, 1);
+
 	pr_info("vdev: module removed\n");
 }
 
