@@ -6,9 +6,14 @@
 
 #define DEVICE_NAME "virtual_c_device"
 
+#define BUFFER_SIZE 256
+
 
 static dev_t vdev_num;
 static struct cdev vdev_cdev;
+
+static char vdev_buffer[BUFFER_SIZE];
+static size_t vdev_data_size;
 
 static int vdev_open(struct inode *inode, struct file *file)
 {
@@ -24,11 +29,19 @@ static int vdev_release(struct inode *inode, struct file *file)
 	return 0;
 }
 
+static ssize_t vdev_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
+{
+	pr_info("vdev: write data to device\n");
+
+	return count;
+}
+
 /* Define file_operations */
 static const struct file_operations vdev_fops = {
 	.owner = THIS_MODULE,
 	.open = vdev_open,
 	.release = vdev_release,
+	.write = vdev_write,
 };
 
 static int __init vdev_init(void)
