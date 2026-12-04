@@ -34,13 +34,16 @@ static const struct file_operations vdev_fops = {
 static int __init vdev_init(void)
 {
 	int ret;
+	int major;
+	int minor;
 
 	/* 1. Dynamicly allocate the device number */
-	if (alloc_chrdev_region(&vdev_num, 0, 1, DEVICE_NAME))
-		return -EFAULT;
+	ret = alloc_chrdev_region(&vdev_num, 0, 1, DEVICE_NAME);
+	if (ret)
+		return ret;
 
-	int major = MAJOR(vdev_num);
-	int minor = MINOR(vdev_num);
+	major = MAJOR(vdev_num);
+	minor = MINOR(vdev_num);
 
 	pr_info("vdev: allocated device number %d :  %d\n", major, minor);
 
@@ -48,10 +51,11 @@ static int __init vdev_init(void)
 	cdev_init(&vdev_cdev, &vdev_fops);
 
 	/* 3. Register cdev into the kernel character device subsystem */
-	if (cdev_add(&vdev_cdev, vdev_num, 1)){
+	ret = cdev_add(&vdev_cdev, vdev_num, 1);
+	if (ret) {
 		/* unregister the device from kernel is add cdev failed */
 		unregister_chrdev_region(vdev_num, 1);
-		return -EFAULT;
+		return ret;
 	}
 
 	pr_info("vdev: module initialized\n");
