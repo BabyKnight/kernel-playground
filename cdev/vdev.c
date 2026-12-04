@@ -47,6 +47,9 @@ static ssize_t vdev_write(struct file *file, const char __user *buf, size_t coun
 	if (count > BUFFER_SIZE - *ppos)
 		count = BUFFER_SIZE - *ppos;
 
+	if (count == 0)
+		return count;
+
 	/* Copy data from user space */
 	ret = copy_from_user(vdev_buffer + *ppos, buf, count);
 
@@ -66,12 +69,48 @@ static ssize_t vdev_write(struct file *file, const char __user *buf, size_t coun
 	return count;
 }
 
+static ssize_t vdev_read(struct file *file, char __user *buff, size_t count, loff_t *ppos)
+{
+	unsigned long ret;
+
+	pr_info("vdev: read data from device\n");
+
+	/* Validate file position */
+	if (*ppos < 0) {
+		return -EINVAL;
+	}
+
+	/* check EOF */
+	if (*ppos >= vdev_data_size){
+		pr_info("vdev: read 0 byte, EOF\n");
+		return 0;
+	}
+
+	/* Limit the read size */
+	if (count > vdev_data_size - *ppos)
+		count = vdev_data_size - *ppos;
+
+	/* Copy data to userspace */
+	ret = copy_to_user(buff, vdev_buffer + *ppos, count);
+
+	if (ret)
+		return -EFAULT;
+
+	*ppos += count;
+
+	pr_info("vdev: read %zu bytes, total data size: %zu bytes\n", count, vdev_data_size);
+
+	return count;
+}
+
+
 /* Define file_operations */
 static const struct file_operations vdev_fops = {
 	.owner = THIS_MODULE,
 	.open = vdev_open,
 	.release = vdev_release,
 	.write = vdev_write,
+	.read = vdev_read,
 };
 
 static int __init vdev_init(void)
