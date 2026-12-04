@@ -3,6 +3,7 @@
 #include <linux/kernel.h>
 #include <linux/fs.h>
 #include <linux/cdev.h>
+#include <linux/overflow.h>
 
 #define DEVICE_NAME "virtual_c_device"
 
@@ -103,6 +104,40 @@ static ssize_t vdev_read(struct file *file, char __user *buff, size_t count, lof
 	return count;
 }
 
+static loff_t vdev_llseek(struct file *file, loff_t offset, int whence)
+{
+	loff_t new_pos;
+
+	pr_info("vdev: lseek called\n");
+	switch(whence) {
+	case SEEK_SET:
+		new_pos = offset;
+		break;
+
+	case SEEK_CUR:
+		// new_pos = file->f_pos + offset;
+		if (check_add_overflow(file->f_pos, offset, &new_pos))
+			return -EOVERFLOW;
+		break;
+
+	case  SEEK_END:
+		// new_pos = vdev_data_size + offset;
+		if (check_add_overflow((loff_t)vdev_data_size, offset, &new_pos))
+			return -EOVERFLOW;
+		break;
+
+	default:
+		return -EINVAL;
+	}
+
+	if (new_pos < 0 || new_pos > BUFFER_SIZE)
+		return -EINVAL;
+
+	// file->f_pos = new_pos;
+	vfs_setpos(file, new_pos, BUFFER_SIZE);
+
+	return new_pos;
+}
 
 /* Define file_operations */
 static const struct file_operations vdev_fops = {
@@ -111,6 +146,7 @@ static const struct file_operations vdev_fops = {
 	.release = vdev_release,
 	.write = vdev_write,
 	.read = vdev_read,
+	.llseek = vdev_llseek,
 };
 
 static int __init vdev_init(void)

@@ -21,7 +21,7 @@ int main(void)
 	ret = write(fd, "World", 5);
 	printf("Second write: %zd bytes\n", ret);
 
-	//lseek(fd, 0, SEEK_SET);
+	lseek(fd, 0, SEEK_SET);
 
 	ret = read(fd, buf, 5);
 	printf("read: %zd bytes, data: %.*s\n", ret, (int)ret, buf);
