@@ -31,7 +31,37 @@ static int vdev_release(struct inode *inode, struct file *file)
 
 static ssize_t vdev_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 {
+	unsigned long ret;
+
 	pr_info("vdev: write data to device\n");
+
+	/* validate file position */
+	if (*ppos < 0)
+		return -EINVAL;
+
+	/* Check whether the buffer is already full */
+	if (*ppos >= BUFFER_SIZE)
+		return -ENOSPC;
+
+	/* Limit the write size */
+	if (count > BUFFER_SIZE - *ppos)
+		count = BUFFER_SIZE - *ppos;
+
+	/* Copy data from user space */
+	ret = copy_from_user(vdev_buffer + *ppos, buf, count);
+
+	if (ret) {
+		return -EFAULT;
+	}
+
+	/* Update file position */
+	*ppos += count;
+
+	/* Update the valid data size*/
+	if (*ppos > vdev_data_size)
+		vdev_data_size = *ppos;
+
+	pr_info("vdev: wrote %zu bytes, total data size: %zu\n", count, vdev_data_size);
 
 	return count;
 }
