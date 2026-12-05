@@ -4,6 +4,8 @@
 #include <linux/fs.h>
 #include <linux/cdev.h>
 #include <linux/overflow.h>
+#include <linux/uaccess.h>
+#include <linux/device.h>
 
 #define DEVICE_NAME "virtual_c_device"
 
@@ -137,9 +139,7 @@ static loff_t vdev_llseek(struct file *file, loff_t offset, int whence)
 		return -EINVAL;
 
 	// file->f_pos = new_pos;
-	vfs_setpos(file, new_pos, BUFFER_SIZE);
-
-	return new_pos;
+	return vfs_setpos(file, new_pos, BUFFER_SIZE);
 }
 
 /* Define file_operations */
@@ -175,45 +175,50 @@ static int __init vdev_init(void)
 	ret = cdev_add(&vdev_cdev, vdev_num, 1);
 	if (ret) {
 		/* unregister the device from kernel is add cdev failed */
-		unregister_chrdev_region(vdev_num, 1);
-		return ret;
+		goto err_unregister;
 	}
 
 	/* 4. Create class */
 	vdev_class = class_create("vdev_class");
 	if (IS_ERR(vdev_class)) {
 		ret = PTR_ERR(vdev_class);
-		cdev_del(&vdev_cdev);
-		unregister_chrdev_region(vdev_num, 1);
 
-		return ret;
+		goto err_cdev;
 	}
 
 	/* 5. Create device */
 	vdev_device = device_create(vdev_class, NULL, vdev_num, NULL, DEVICE_NAME);
 	if (IS_ERR(vdev_device)) {
 		ret = PTR_ERR(vdev_device);
-		class_destroy(vdev_class);
-		cdev_del(&vdev_cdev);
-		unregister_chrdev_region(vdev_num, 1);
 
-		return ret;
+		goto err_class;
 	}
 
 	pr_info("vdev: module initialized\n");
 
 	return 0;
+
+err_class:
+	class_destroy(vdev_class);
+
+err_cdev:
+	cdev_del(&vdev_cdev);
+
+err_unregister:
+	unregister_chrdev_region(vdev_num, 1);
+
+	return ret;
 }
 
 static void __exit vdev_exit(void)
 {
 	/* Destroy device */
-	device_destroy(vdev_class, vdev_device->devt);
+	device_destroy(vdev_class, vdev_num);
 
 	/* Destroy class */
 	class_destroy(vdev_class);
 
-	/* Delete the device */
+	/* Delete character device */
 	cdev_del(&vdev_cdev);
 
 	/* unregister the device form kernel character device subsystem */
