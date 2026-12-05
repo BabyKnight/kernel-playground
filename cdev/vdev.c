@@ -13,6 +13,9 @@
 static dev_t vdev_num;
 static struct cdev vdev_cdev;
 
+static struct class *vdev_class;
+static struct device *vdev_device;
+
 static char vdev_buffer[BUFFER_SIZE];
 static size_t vdev_data_size;
 
@@ -176,6 +179,27 @@ static int __init vdev_init(void)
 		return ret;
 	}
 
+	/* 4. Create class */
+	vdev_class = class_create("vdev_class");
+	if (IS_ERR(vdev_class)) {
+		ret = PTR_ERR(vdev_class);
+		cdev_del(&vdev_cdev);
+		unregister_chrdev_region(vdev_num, 1);
+
+		return ret;
+	}
+
+	/* 5. Create device */
+	vdev_device = device_create(vdev_class, NULL, vdev_num, NULL, DEVICE_NAME);
+	if (IS_ERR(vdev_device)) {
+		ret = PTR_ERR(vdev_device);
+		class_destroy(vdev_class);
+		cdev_del(&vdev_cdev);
+		unregister_chrdev_region(vdev_num, 1);
+
+		return ret;
+	}
+
 	pr_info("vdev: module initialized\n");
 
 	return 0;
@@ -183,6 +207,12 @@ static int __init vdev_init(void)
 
 static void __exit vdev_exit(void)
 {
+	/* Destroy device */
+	device_destroy(vdev_class, vdev_device->devt);
+
+	/* Destroy class */
+	class_destroy(vdev_class);
+
 	/* Delete the device */
 	cdev_del(&vdev_cdev);
 
