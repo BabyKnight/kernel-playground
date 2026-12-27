@@ -11,11 +11,16 @@
 
 #define DEVICE_NAME "vcdevice"
 
+#define BUFFER_SIZE 256
+
 static dev_t v_cdev_num;
 static struct cdev v_cdev;
 
 static struct class *v_cdev_class;
 static struct device *v_cdev_device;
+
+static char v_cdev_buffer[BUFFER_SIZE];
+static size_t v_cdev_data_size;
 
 
 static int vcdev_open(struct inode *inode, struct file *file)
@@ -30,16 +35,79 @@ static int vcdev_release(struct inode *inode, struct file *file)
 	return 0;
 }
 
-static ssize_t vcdev_read(struct file *file, char __user *buf, size_t count, loff_t *offset)
+static ssize_t vcdev_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 {
+	unsigned long ret;
+
 	pr_info("vcd: read data from device\n");
-	return 0;
+
+	/* Validate file position */
+	if (*ppos <  0) {
+		return -EINVAL;
+	}
+
+	/* Check if EOF */
+	if (*ppos >= v_cdev_data_size) {
+		pr_info("vcd: read 0 byte, EOF\n");
+		return 0;
+	}
+
+	/* Limit the read size */
+	if (count > v_cdev_data_size - *ppos)
+		count = v_cdev_data_size - *ppos;
+
+	/* Copy data to user space */
+	ret = copy_to_user(buf, v_cdev_buffer + *ppos, count);
+
+	if (ret)
+		return -EFAULT;
+
+	/* Update the file position */
+	*ppos += count;
+
+	pr_info("vcd: read %zu bytes, total data size: %zu bytes\n", count, v_cdev_data_size);
+
+	return count;
 }
 
-static ssize_t vcdev_write(struct file *file, const char __user *buf, size_t count, loff_t *offset)
+static ssize_t vcdev_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 {
+	unsigned long ret;
+
 	pr_info("vcd: write data to device\n");
-	return 0;
+
+	/* validate file position */
+	if (*ppos < 0)
+		return -EINVAL;
+
+	/* check whether the buffer is already full */
+	if (*ppos >= BUFFER_SIZE)
+		return -ENOSPC;
+
+	/* Limit the write size */
+	if (count > BUFFER_SIZE - *ppos)
+		count = BUFFER_SIZE - *ppos;
+
+	if (count == 0)
+		return count;
+
+	/* copy data from user space */
+	ret = copy_from_user(v_cdev_buffer + *ppos, buf, count);
+
+	if (ret) {
+		return -EFAULT;
+	}
+
+	/* Update the file position */
+	*ppos += count;
+
+	/* Update the valid data size */
+	if (*ppos > v_cdev_data_size)
+		v_cdev_data_size = *ppos;
+
+	pr_info("vcd: wrote %zu bytes, total data size: %zu\n", count, v_cdev_data_size);
+
+	return ret;
 }
 
 
