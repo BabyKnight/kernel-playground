@@ -15,6 +15,7 @@
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/pm.h>
+#include <linux/pm_runtime.h>
 
 #define FNLOCK_DEVICE_NAME "fnlock"
 
@@ -49,19 +50,19 @@ static ssize_t current_value_store(struct device *dev, struct device_attribute *
 	struct fnlock_data *data = dev_get_drvdata(dev);
 	enum fnlock_state new_state;
 
-	if (sysfs_streq(buf, "Enabled"))
-		new_state = FNLOCK_ENABLED;
-	else if (sysfs_streq(buf, "Disabled"))
-		new_state = FNLOCK_DISABLED;
-	else
-		return -EINVAL;
-
 	mutex_lock(&data->lock);
 
 	if (data->suspended) {
 		mutex_unlock(&data->lock);
 		return -EBUSY;
 	}
+
+	if (sysfs_streq(buf, "Enabled"))
+		new_state = FNLOCK_ENABLED;
+	else if (sysfs_streq(buf, "Disabled"))
+		new_state = FNLOCK_DISABLED;
+	else
+		return -EINVAL;
 
 	data->state = new_state;
 
@@ -91,15 +92,44 @@ static ssize_t pm_state_show(struct device *dev, struct device_attribute *attr, 
 	return ret;
 }
 
+static ssize_t runtime_status_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%s\n", pm_runtime_status_suspended(dev) ? "Suspended" : "Active");
+}
+
+static ssize_t runtime_control_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
+{
+	int ret;
+
+	if (sysfs_streq(buf, "suspend")) {
+		ret = pm_runtime_suspend(dev);
+	} else if (sysfs_streq(buf, "resume")) {
+		ret = pm_runtime_resume(dev);
+	} else {
+		return -EINVAL;
+	}
+
+	if (ret < 0) {
+		dev_err(dev, "Runtime PM operation failed: %d\n", ret);
+		return ret;
+	}
+
+	return count;
+}
+
 /* Sysfs attributes */
 static DEVICE_ATTR_RW(current_value);
 static DEVICE_ATTR_RO(available_value);
 static DEVICE_ATTR_RO(pm_state);
+static DEVICE_ATTR_RO(runtime_status);
+static DEVICE_ATTR_WO(runtime_control);
 
 static struct attribute *fnlock_attrs[] = {
 	&dev_attr_current_value.attr,
 	&dev_attr_available_value.attr,
 	&dev_attr_pm_state.attr,
+	&dev_attr_runtime_status.attr,
+	&dev_attr_runtime_control.attr,
 	NULL,
 };
 
@@ -121,6 +151,11 @@ static int fnlock_probe(struct platform_device *pdev)
 	mutex_init(&data->lock);
 
 	platform_set_drvdata(pdev, data);
+
+	/* Set and enable Runtime PM Framework */
+	pm_runtime_set_active(&pdev->dev);
+	pm_runtime_enable(&pdev->dev);
+
 	dev_info(&pdev->dev, "probe: Fn Lock device initialized\n");
 
 	return 0;
@@ -139,8 +174,11 @@ static void fnlock_remove(struct platform_device *pdev)
 		mutex_unlock(&data->lock);
 	}
 
-	// clean data
+	/* clean data */
 	platform_set_drvdata(pdev, NULL);
+
+	/* Disable rumtime PM in Framework */
+	pm_runtime_disable(&pdev->dev);
 
 	dev_info(&pdev->dev, "remove: device removed\n");
 }
@@ -193,10 +231,49 @@ static int fnlock_resume(struct device *dev)
 	return 0;
 }
 
+/* Runtime PM: Suspend */
+static int fnlock_runtime_suspend(struct device *dev)
+{
+	struct fnlock_data *data = dev_get_drvdata(dev);
+
+	dev_info(dev, "Runtime suspend\n");
+
+	mutex_lock(&data->lock);
+	/*
+	 * Saving device state
+	 * before entering low-power mode
+	 */
+	mutex_unlock(&data->lock);
+
+	return 0;
+}
+
+/* Runtime PM: Resume */
+static int fnlock_runtime_resume(struct device *dev)
+{
+	struct fnlock_data *data = dev_get_drvdata(dev);
+
+	dev_info(dev, "Runtime resume\n");
+
+	mutex_lock(&data->lock);
+	/*
+	 * Restoring device state
+	 * after leaving low-power mode
+	 */
+	mutex_unlock(&data->lock);
+
+	return 0;
+}
+
 /* Power management operations */
 static const struct dev_pm_ops fnlock_pm_ops = {
+	/* System Sleep PM */
 	.suspend = fnlock_suspend,
 	.resume = fnlock_resume,
+
+	/* Runtime PM */
+	.runtime_suspend = fnlock_runtime_suspend,
+	.runtime_resume = fnlock_runtime_resume,
 };
 
 /* Platform Driver */
