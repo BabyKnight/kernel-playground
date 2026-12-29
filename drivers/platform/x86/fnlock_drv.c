@@ -48,7 +48,6 @@ static ssize_t current_value_show(struct device *dev, struct device_attribute *a
 static ssize_t current_value_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct fnlock_data *data = dev_get_drvdata(dev);
-	enum fnlock_state new_state;
 
 	mutex_lock(&data->lock);
 
@@ -57,18 +56,18 @@ static ssize_t current_value_store(struct device *dev, struct device_attribute *
 		return -EBUSY;
 	}
 
-	if (sysfs_streq(buf, "Enabled"))
-		new_state = FNLOCK_ENABLED;
-	else if (sysfs_streq(buf, "Disabled"))
-		new_state = FNLOCK_DISABLED;
-	else
+	if (sysfs_streq(buf, "Enabled")) {
+		data->state = FNLOCK_ENABLED;
+	} else if (sysfs_streq(buf, "Disabled")) {
+		data->state = FNLOCK_DISABLED;
+	} else {
+		mutex_unlock(&data->lock);
 		return -EINVAL;
-
-	data->state = new_state;
+	}
 
 	mutex_unlock(&data->lock);
 
-	dev_info(dev, "Fn Lock: %s\n", new_state == FNLOCK_ENABLED ? "Enabled" : "Disabled");
+	dev_info(dev, "Fn Lock: %s\n", data->state == FNLOCK_ENABLED ? "Enabled" : "Disabled");
 
 	return count;
 }
@@ -139,6 +138,7 @@ ATTRIBUTE_GROUPS(fnlock);
 static int fnlock_probe(struct platform_device *pdev)
 {
 	struct fnlock_data *data;
+	int ret;
 
 	dev_info(&pdev->dev, "probe: fnlock driver start probe\n");
 
@@ -152,11 +152,20 @@ static int fnlock_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, data);
 
-	/* Set and enable Runtime PM Framework */
-	pm_runtime_set_active(&pdev->dev);
+	/*
+	 * Initialize Runtime PM state
+	 * The device starts in the active state
+	 */
+	ret = pm_runtime_set_active(&pdev->dev);
+	if (ret < 0) {
+		dev_err(&pdev->dev, "Failed to set rumtime PM active: %d\n", ret);
+		platform_set_drvdata(pdev, NULL);
+		return ret;
+	}
+
 	pm_runtime_enable(&pdev->dev);
 
-	dev_info(&pdev->dev, "probe: Fn Lock device initialized\n");
+	dev_info(&pdev->dev, "probe: probe complete, Fn Lock device initialized\n");
 
 	return 0;
 }
@@ -168,17 +177,15 @@ static void fnlock_remove(struct platform_device *pdev)
 
 	dev_info(&pdev->dev, "remove: removing device\n");
 
-	if (data) {
-		mutex_lock(&data->lock);
-		data->state = FNLOCK_DISABLED;
-		mutex_unlock(&data->lock);
-	}
+	/* Disable rumtime PM in Framework */
+	pm_runtime_disable(&pdev->dev);
 
 	/* clean data */
 	platform_set_drvdata(pdev, NULL);
 
-	/* Disable rumtime PM in Framework */
-	pm_runtime_disable(&pdev->dev);
+	if (data) {
+		mutex_destroy(&data->lock);
+	}
 
 	dev_info(&pdev->dev, "remove: device removed\n");
 }
@@ -191,9 +198,7 @@ static void fnlock_shutdown(struct platform_device *pdev)
 	dev_info(&pdev->dev, "shutdown: preparing device for shutdown\n");
 
 	if (data) {
-		mutex_lock(&data->lock);
-		data->state = FNLOCK_DISABLED;
-		mutex_unlock(&data->lock);
+		dev_info(&pdev->dev, "shutdown: current value is %s\n", data->state == FNLOCK_ENABLED ? "Enabled" : "Disabled");
 	}
 
 	dev_info(&pdev->dev, "shutdown: device is now disabled and ready for shutdown\n");
