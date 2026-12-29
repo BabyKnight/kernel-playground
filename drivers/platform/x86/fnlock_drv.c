@@ -58,6 +58,11 @@ static ssize_t current_value_store(struct device *dev, struct device_attribute *
 
 	mutex_lock(&data->lock);
 
+	if (data->suspended) {
+		mutex_unlock(&data->lock);
+		return -EBUSY;
+	}
+
 	data->state = new_state;
 
 	mutex_unlock(&data->lock);
