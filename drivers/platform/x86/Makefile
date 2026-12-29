@@ -1,4 +1,5 @@
 obj-m += fn_lock.o
+obj-m += fnlock_dev.o
 
 KDIR := /lib/modules/$(shell uname -r)/build
 PWD := $(shell pwd)
