@@ -14,6 +14,7 @@
 #include <linux/mutex.h>
 #include <linux/slab.h>
 #include <linux/string.h>
+#include <linux/pm.h>
 
 #define FNLOCK_DEVICE_NAME "fnlock"
 
@@ -26,6 +27,7 @@ enum fnlock_state {
 struct fnlock_data {
 	enum fnlock_state state;
 	struct mutex lock;
+	bool suspended;
 };
 
 /* Sysfs callbacks */
@@ -70,13 +72,29 @@ static ssize_t available_value_show(struct device *dev, struct device_attribute 
 	return sysfs_emit(buf, "Enabled Disabled\n");
 }
 
+static ssize_t pm_state_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct fnlock_data *data = dev_get_drvdata(dev);
+	ssize_t ret;
+
+	mutex_lock(&data->lock);
+
+	ret = sysfs_emit(buf, "%s\n", data->suspended ? "Suspended" : "Active");
+
+	mutex_unlock(&data->lock);
+
+	return ret;
+}
+
 /* Sysfs attributes */
 static DEVICE_ATTR_RW(current_value);
 static DEVICE_ATTR_RO(available_value);
+static DEVICE_ATTR_RO(pm_state);
 
 static struct attribute *fnlock_attrs[] = {
 	&dev_attr_current_value.attr,
 	&dev_attr_available_value.attr,
+	&dev_attr_pm_state.attr,
 	NULL,
 };
 
@@ -94,6 +112,7 @@ static int fnlock_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	data->state = FNLOCK_DISABLED;
+	data->suspended = false;
 	mutex_init(&data->lock);
 
 	platform_set_drvdata(pdev, data);
@@ -137,6 +156,44 @@ static void fnlock_shutdown(struct platform_device *pdev)
 	dev_info(&pdev->dev, "shutdown: device is now disabled and ready for shutdown\n");
 }
 
+/* System sleep: Suspend */
+static int fnlock_suspend(struct device *dev)
+{
+	struct fnlock_data *data = dev_get_drvdata(dev);
+
+	dev_info(dev, "PM: suspend started\n");
+
+	mutex_lock(&data->lock);
+	data->suspended = true;
+	mutex_unlock(&data->lock);
+
+	dev_info(dev, "PM: device suspended\n");
+
+	return 0;
+}
+
+/* System sleep: Resume */
+static int fnlock_resume(struct device *dev)
+{
+	struct fnlock_data *data = dev_get_drvdata(dev);
+
+	dev_info(dev, "PM； resume started\n");
+
+	mutex_lock(&data->lock);
+	data->suspended = false;
+	mutex_unlock(&data->lock);
+
+	dev_info(dev, "PM: device resumed\n");
+
+	return 0;
+}
+
+/* Power management operations */
+static const struct dev_pm_ops fnlock_pm_ops = {
+	.suspend = fnlock_suspend,
+	.resume = fnlock_resume,
+};
+
 /* Platform Driver */
 static struct platform_driver fnlock_driver = {
 	.probe = fnlock_probe,
@@ -146,6 +203,7 @@ static struct platform_driver fnlock_driver = {
 	.driver = {
 		.name = FNLOCK_DEVICE_NAME,
 		.dev_groups = fnlock_groups,
+		.pm = &fnlock_pm_ops,
 	},
 };
 
