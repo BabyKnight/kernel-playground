@@ -22,11 +22,13 @@ enum fnlock_state {
 	FNLOCK_ENABLED,
 };
 
+/* Device private data */
 struct fnlock_data {
 	enum fnlock_state state;
 	struct mutex lock;
 };
 
+/* Sysfs callbacks */
 static ssize_t current_value_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct fnlock_data *data = dev_get_drvdata(dev);
@@ -68,9 +70,9 @@ static ssize_t available_value_show(struct device *dev, struct device_attribute 
 	return sysfs_emit(buf, "Enabled Disabled\n");
 }
 
+/* Sysfs attributes */
 static DEVICE_ATTR_RW(current_value);
 static DEVICE_ATTR_RO(available_value);
-
 
 static struct attribute *fnlock_attrs[] = {
 	&dev_attr_current_value.attr,
@@ -80,11 +82,12 @@ static struct attribute *fnlock_attrs[] = {
 
 ATTRIBUTE_GROUPS(fnlock);
 
+/* Probe */
 static int fnlock_probe(struct platform_device *pdev)
 {
 	struct fnlock_data *data;
 
-	dev_info(&pdev->dev, "fnlock driver start probe\n");
+	dev_info(&pdev->dev, "probe: fnlock driver start probe\n");
 
 	data = devm_kzalloc(&pdev->dev, sizeof(*data), GFP_KERNEL);
 	if (!data)
@@ -94,13 +97,52 @@ static int fnlock_probe(struct platform_device *pdev)
 	mutex_init(&data->lock);
 
 	platform_set_drvdata(pdev, data);
-	dev_info(&pdev->dev, "Fn Lock device initialized\n");
+	dev_info(&pdev->dev, "probe: Fn Lock device initialized\n");
 
 	return 0;
 }
 
+/* Remove */
+static void fnlock_remove(struct platform_device *pdev)
+{
+	struct fnlock_data *data = platform_get_drvdata(pdev);
+
+	dev_info(&pdev->dev, "remove: removing device\n");
+
+	if (data) {
+		mutex_lock(&data->lock);
+		data->state = FNLOCK_DISABLED;
+		mutex_unlock(&data->lock);
+	}
+
+	// clean data
+	platform_set_drvdata(pdev, NULL);
+
+	dev_info(&pdev->dev, "remove: device removed\n");
+}
+
+/* Shutdown */
+static void fnlock_shutdown(struct platform_device *pdev)
+{
+	struct fnlock_data *data = platform_get_drvdata(pdev);
+
+	dev_info(&pdev->dev, "shutdown: preparing device for shutdown\n");
+
+	if (data) {
+		mutex_lock(&data->lock);
+		data->state = FNLOCK_DISABLED;
+		mutex_unlock(&data->lock);
+	}
+
+	dev_info(&pdev->dev, "shutdown: device is now disabled and ready for shutdown\n");
+}
+
+/* Platform Driver */
 static struct platform_driver fnlock_driver = {
 	.probe = fnlock_probe,
+	.remove = fnlock_remove,
+	.shutdown = fnlock_shutdown,
+
 	.driver = {
 		.name = FNLOCK_DEVICE_NAME,
 		.dev_groups = fnlock_groups,
