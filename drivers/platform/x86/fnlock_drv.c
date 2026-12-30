@@ -17,7 +17,7 @@
 #include <linux/pm.h>
 #include <linux/pm_runtime.h>
 #include <linux/delay.h>
-#include <linux/acpi.h>
+#include <linux/dmi.h>
 
 #define FNLOCK_DEVICE_NAME "fnlock"
 #define FNLOCK_AUTOSUSPEND_DELAY_MS 10000
@@ -215,8 +215,6 @@ static int fnlock_probe(struct platform_device *pdev)
 	struct fnlock_data *data;
 	int ret;
 
-	dev_info(&pdev->dev, "DELL0033 device matched!\n");
-
 	dev_info(&pdev->dev, "probe: fnlock driver start probe\n");
 
 	data = devm_kzalloc(&pdev->dev, sizeof(*data), GFP_KERNEL);
@@ -368,12 +366,25 @@ static const struct dev_pm_ops fnlock_pm_ops = {
 	.runtime_resume = fnlock_runtime_resume,
 };
 
+/*
 static const struct acpi_device_id fnlock_acpi_match[] = {
 	{ "DELL0033", 0 },
 	{  }
 };
 
 MODULE_DEVICE_TABLE(acpi, fnlock_acpi_match);
+*/
+
+static const struct dmi_system_id fnlock_dmi_table[] = {
+	{
+		.ident = "Dell XPS 14 DA14260",
+		.matches = {
+			DMI_MATCH(DMI_SYS_VENDOR, "Dell Inc."),
+			DMI_MATCH(DMI_PRODUCT_NAME, "XPS 14 DA14260"),
+		},
+	},
+	{}
+};
 
 /* Platform Driver */
 static struct platform_driver fnlock_driver = {
@@ -383,17 +394,29 @@ static struct platform_driver fnlock_driver = {
 
 	.driver = {
 		.name = FNLOCK_DEVICE_NAME,
-		.acpi_match_table = fnlock_acpi_match,
-		//.dev_groups = fnlock_groups,
+		//.acpi_match_table = fnlock_acpi_match,
+		.dev_groups = fnlock_groups,
 		.pm = &fnlock_pm_ops,
 	},
 };
 
 static int __init fnlock_init(void)
 {
-	pr_info("Registering fnlock platform driver\n");
+	int ret;
 
-	return platform_driver_register(&fnlock_driver);
+	if (!dmi_check_system(fnlock_dmi_table)) {
+		pr_info("Not a Dell XPS system, driver will not initialize\n");
+		return -ENODEV;
+	}
+
+	pr_info("Dell system (XPS 14 DA14260) detected!\n");
+
+	ret = platform_driver_register(&fnlock_driver);
+	if (ret)
+		return ret;
+
+	pr_info("Registering fnlock platform driver\n");
+	return 0;
 }
 
 static void __exit fnlock_exit(void)
@@ -407,4 +430,4 @@ module_exit(fnlock_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Vincent Hu");
-MODULE_DESCRIPTION("Virtual Fn Lock Platform Driver");
+MODULE_DESCRIPTION("Fn Lock Platform Driver for Dell system");
