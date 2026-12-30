@@ -165,6 +165,11 @@ static int fnlock_probe(struct platform_device *pdev)
 
 	pm_runtime_enable(&pdev->dev);
 
+	/* allow auto runtime suspend after idle 10000ms */
+	pm_runtime_set_autosuspend_delay(&pdev->dev, 10000);
+	pm_runtime_use_autosuspend(&pdev->dev);
+	pm_runtime_mark_last_busy(&pdev->dev);
+
 	dev_info(&pdev->dev, "probe: probe complete, Fn Lock device initialized\n");
 
 	return 0;
