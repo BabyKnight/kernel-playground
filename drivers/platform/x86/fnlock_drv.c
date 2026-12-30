@@ -17,6 +17,7 @@
 #include <linux/pm.h>
 #include <linux/pm_runtime.h>
 #include <linux/delay.h>
+#include <linux/acpi.h>
 
 #define FNLOCK_DEVICE_NAME "fnlock"
 #define FNLOCK_AUTOSUSPEND_DELAY_MS 10000
@@ -214,6 +215,8 @@ static int fnlock_probe(struct platform_device *pdev)
 	struct fnlock_data *data;
 	int ret;
 
+	dev_info(&pdev->dev, "DELL0033 device matched!\n");
+
 	dev_info(&pdev->dev, "probe: fnlock driver start probe\n");
 
 	data = devm_kzalloc(&pdev->dev, sizeof(*data), GFP_KERNEL);
@@ -365,6 +368,13 @@ static const struct dev_pm_ops fnlock_pm_ops = {
 	.runtime_resume = fnlock_runtime_resume,
 };
 
+static const struct acpi_device_id fnlock_acpi_match[] = {
+	{ "DELL0033", 0 },
+	{  }
+};
+
+MODULE_DEVICE_TABLE(acpi, fnlock_acpi_match);
+
 /* Platform Driver */
 static struct platform_driver fnlock_driver = {
 	.probe = fnlock_probe,
@@ -373,7 +383,8 @@ static struct platform_driver fnlock_driver = {
 
 	.driver = {
 		.name = FNLOCK_DEVICE_NAME,
-		.dev_groups = fnlock_groups,
+		.acpi_match_table = fnlock_acpi_match,
+		//.dev_groups = fnlock_groups,
 		.pm = &fnlock_pm_ops,
 	},
 };
