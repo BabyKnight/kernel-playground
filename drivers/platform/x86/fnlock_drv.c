@@ -16,8 +16,10 @@
 #include <linux/string.h>
 #include <linux/pm.h>
 #include <linux/pm_runtime.h>
+#include <linux/delay.h>
 
 #define FNLOCK_DEVICE_NAME "fnlock"
+#define FNLOCK_AUTOSUSPEND_DELAY_MS 10000
 
 enum fnlock_state {
 	FNLOCK_DISABLED = 0,
@@ -28,8 +30,30 @@ enum fnlock_state {
 struct fnlock_data {
 	enum fnlock_state state;
 	struct mutex lock;
+	/* System Sleep PM state */
 	bool suspended;
 };
+
+/* Runtime PM helper */
+static int fnlock_runtime_get(struct device *dev)
+{
+	int ret;
+
+	ret = pm_runtime_resume_and_get(dev);
+
+	if (ret < 0) {
+		dev_err(dev, "Failed to resume device: %d\n", ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+static void fnlock_runtime_put(struct device *dev)
+{
+	pm_runtime_mark_last_busy(dev);
+	pm_runtime_put_autosuspend(dev);
+}
 
 /* Sysfs callbacks */
 static ssize_t current_value_show(struct device *dev, struct device_attribute *attr, char *buf)
@@ -37,22 +61,35 @@ static ssize_t current_value_show(struct device *dev, struct device_attribute *a
 	struct fnlock_data *data = dev_get_drvdata(dev);
 	ssize_t ret;
 
+	ret = fnlock_runtime_get(dev);
+	if (ret < 0)
+		return ret;
+
 	mutex_lock(&data->lock);
 
 	ret = sysfs_emit(buf, "%s\n", data->state == FNLOCK_ENABLED ? "Enabled" : "Disabled");
 
 	mutex_unlock(&data->lock);
+
+	fnlock_runtime_put(dev);
+
 	return ret;
 }
 
 static ssize_t current_value_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct fnlock_data *data = dev_get_drvdata(dev);
+	int ret;
+
+	ret = fnlock_runtime_get(dev);
+	if (ret < 0)
+		return ret;
 
 	mutex_lock(&data->lock);
 
 	if (data->suspended) {
 		mutex_unlock(&data->lock);
+		fnlock_runtime_put(dev);
 		return -EBUSY;
 	}
 
@@ -62,12 +99,15 @@ static ssize_t current_value_store(struct device *dev, struct device_attribute *
 		data->state = FNLOCK_DISABLED;
 	} else {
 		mutex_unlock(&data->lock);
+		fnlock_runtime_put(dev);
 		return -EINVAL;
 	}
 
 	mutex_unlock(&data->lock);
 
 	dev_info(dev, "Fn Lock: %s\n", data->state == FNLOCK_ENABLED ? "Enabled" : "Disabled");
+
+	fnlock_runtime_put(dev);
 
 	return count;
 }
@@ -116,12 +156,45 @@ static ssize_t runtime_control_store(struct device *dev, struct device_attribute
 	return count;
 }
 
+/* Simulate hardware access and work */
+static ssize_t work_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct fnlock_data *data = dev_get_drvdata(dev);
+	int ret;
+
+	if (!sysfs_streq(buf, "1"))
+		return -EINVAL;
+
+	/* 1. Resume device and acquire usage reference */
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret < 0)
+		return ret;
+
+	/* 2. Simulate device operation */
+	mutex_lock(&data->lock);
+	dev_info(dev, "Device is working\n");
+	mutex_unlock(&data->lock);
+
+	/* 3. Simulate hardware access */
+	msleep(1000);
+	mutex_lock(&data->lock);
+	dev_info(dev, "Device work complete\n");
+	mutex_unlock(&data->lock);
+
+	/* 4. Mark last busy time */
+	/* 5. Release usage reference and schedule autosuspend */
+	fnlock_runtime_put(dev);
+
+	return count;
+}
+
 /* Sysfs attributes */
 static DEVICE_ATTR_RW(current_value);
 static DEVICE_ATTR_RO(available_value);
 static DEVICE_ATTR_RO(pm_state);
 static DEVICE_ATTR_RO(runtime_status);
 static DEVICE_ATTR_WO(runtime_control);
+static DEVICE_ATTR_WO(work);
 
 static struct attribute *fnlock_attrs[] = {
 	&dev_attr_current_value.attr,
@@ -129,6 +202,7 @@ static struct attribute *fnlock_attrs[] = {
 	&dev_attr_pm_state.attr,
 	&dev_attr_runtime_status.attr,
 	&dev_attr_runtime_control.attr,
+	&dev_attr_work.attr,
 	NULL,
 };
 
@@ -163,12 +237,15 @@ static int fnlock_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-	pm_runtime_enable(&pdev->dev);
 
 	/* allow auto runtime suspend after idle 10000ms */
-	pm_runtime_set_autosuspend_delay(&pdev->dev, 10000);
+	pm_runtime_set_autosuspend_delay(&pdev->dev, FNLOCK_AUTOSUSPEND_DELAY_MS);
 	pm_runtime_use_autosuspend(&pdev->dev);
+
+	pm_runtime_enable(&pdev->dev);
+
 	pm_runtime_mark_last_busy(&pdev->dev);
+	pm_runtime_put_autosuspend(&pdev->dev);
 
 	dev_info(&pdev->dev, "probe: probe complete, Fn Lock device initialized\n");
 
@@ -183,7 +260,9 @@ static void fnlock_remove(struct platform_device *pdev)
 	dev_info(&pdev->dev, "remove: removing device\n");
 
 	/* Disable rumtime PM in Framework */
+	pm_runtime_get_sync(&pdev->dev);
 	pm_runtime_disable(&pdev->dev);
+	pm_runtime_put_noidle(&pdev->dev);
 
 	/* clean data */
 	platform_set_drvdata(pdev, NULL);
