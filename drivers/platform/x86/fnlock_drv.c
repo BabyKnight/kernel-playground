@@ -237,6 +237,8 @@ static int fnlock_probe(struct platform_device *pdev)
 	int ret;
 	struct acpi_device *adev;
 	acpi_handle handle;
+	acpi_status status;
+	unsigned long long value;
 	const char *hid;
 	const char *uid;
 
@@ -263,8 +265,19 @@ static int fnlock_probe(struct platform_device *pdev)
 	dev_info(&pdev->dev, "ACPI UID: %s\n", uid ? uid : "(none)");
 	dev_info(&pdev->dev, "ACPI Handle: %p\n", handle);
 
-	if (handle)
+	if (handle){
+		/* Execute ACPI Method: GFNK */
+		status = acpi_evaluate_integer(handle, "GFNK", NULL, &value);
+
+		if (ACPI_FAILURE(status)) {
+			dev_err(&pdev->dev, "Failed to execute GFNK, status: 0x%x\n", status);
+			return -EIO;
+		}
+
+		dev_info(&pdev->dev, "ACPI Method GFNK returned: %llu\n", value);
+
 		fnlock_print_acpi_path(&pdev->dev, handle);
+	}
 
 	data = devm_kzalloc(&pdev->dev, sizeof(*data), GFP_KERNEL);
 	if (!data)
