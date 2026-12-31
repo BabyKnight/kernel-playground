@@ -257,6 +257,40 @@ static int fnlock_get_status(struct device *dev, acpi_handle handle)
 	return 0;
 }
 
+/* call acpi method to set fnlock status */
+static int fnlock_set_status(struct device *dev, acpi_handle handle, unsigned long long input_value)
+{
+	acpi_status status;
+
+	union acpi_object arg;
+	struct acpi_object_list input;
+	struct acpi_buffer output = {
+		.length = ACPI_ALLOCATE_BUFFER,
+		.pointer = NULL,
+	};
+
+	arg.type = ACPI_TYPE_INTEGER;
+	arg.integer.value = input_value;
+
+	input.count = 1;
+	input.pointer = &arg;
+
+	if (input_value > 1)
+		return -EINVAL;
+
+	status = acpi_evaluate_object(handle, "SFNK", &input, &output);
+
+	if (ACPI_FAILURE(status))
+		return status;
+
+	if (!output.pointer)
+		return AE_NULL_OBJECT;
+
+	ACPI_FREE(output.pointer);
+
+	return AE_OK;
+}
+
 /* Probe */
 static int fnlock_probe(struct platform_device *pdev)
 {
@@ -293,7 +327,12 @@ static int fnlock_probe(struct platform_device *pdev)
 	if (handle){
 		fnlock_print_acpi_path(&pdev->dev, handle);
 
+		/* Execute ACPI Method: SFNK */
+		fnlock_set_status(&pdev->dev, handle, 1);
+
 		/* Execute ACPI Method: GFNK */
+		fnlock_get_status(&pdev->dev, handle);
+		fnlock_set_status(&pdev->dev, handle, 0);
 		fnlock_get_status(&pdev->dev, handle);
 	}
 
