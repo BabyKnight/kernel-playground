@@ -230,6 +230,33 @@ static void fnlock_print_acpi_path(struct device *dev, acpi_handle handle)
 	kfree(buffer.pointer);
 }
 
+/* call acpi method to get fnlock status */
+static int fnlock_get_status(struct device *dev, acpi_handle handle)
+{
+	union acpi_object output;
+	struct acpi_buffer result = {
+		.length = sizeof(output),
+		.pointer = &output,
+	};
+	acpi_status status;
+
+	status = acpi_evaluate_object(handle, "GFNK", NULL, &result);
+
+	if (ACPI_FAILURE(status)) {
+		dev_err(dev, "Failed to execute ACPI method GFNK: 0x%x\n", status);
+		return -EIO;
+	}
+
+	if (output.type != ACPI_TYPE_INTEGER) {
+		dev_err(dev, "GFNK method returned non-integer object\n");
+		return -EINVAL;
+	}
+
+	dev_info(dev, "GFNK method returned: %llu\n", output.integer.value);
+
+	return 0;
+}
+
 /* Probe */
 static int fnlock_probe(struct platform_device *pdev)
 {
@@ -237,8 +264,6 @@ static int fnlock_probe(struct platform_device *pdev)
 	int ret;
 	struct acpi_device *adev;
 	acpi_handle handle;
-	acpi_status status;
-	unsigned long long value;
 	const char *hid;
 	const char *uid;
 
@@ -266,17 +291,10 @@ static int fnlock_probe(struct platform_device *pdev)
 	dev_info(&pdev->dev, "ACPI Handle: %p\n", handle);
 
 	if (handle){
-		/* Execute ACPI Method: GFNK */
-		status = acpi_evaluate_integer(handle, "GFNK", NULL, &value);
-
-		if (ACPI_FAILURE(status)) {
-			dev_err(&pdev->dev, "Failed to execute GFNK, status: 0x%x\n", status);
-			return -EIO;
-		}
-
-		dev_info(&pdev->dev, "ACPI Method GFNK returned: %llu\n", value);
-
 		fnlock_print_acpi_path(&pdev->dev, handle);
+
+		/* Execute ACPI Method: GFNK */
+		fnlock_get_status(&pdev->dev, handle);
 	}
 
 	data = devm_kzalloc(&pdev->dev, sizeof(*data), GFP_KERNEL);
