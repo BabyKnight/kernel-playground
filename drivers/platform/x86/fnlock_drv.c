@@ -18,6 +18,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/delay.h>
 #include <linux/dmi.h>
+#include <linux/acpi.h>
 
 #define FNLOCK_DEVICE_NAME "fnlock"
 #define FNLOCK_AUTOSUSPEND_DELAY_MS 10000
@@ -209,14 +210,61 @@ static struct attribute *fnlock_attrs[] = {
 
 ATTRIBUTE_GROUPS(fnlock);
 
+/* acpi namespace path helper */
+static void fnlock_print_acpi_path(struct device *dev, acpi_handle handle)
+{
+	struct acpi_buffer buffer = {
+		.length = ACPI_ALLOCATE_BUFFER,
+		.pointer = NULL,
+	};
+	acpi_status status;
+
+	status = acpi_get_name(handle, ACPI_FULL_PATHNAME, &buffer);
+	if (ACPI_FAILURE(status)) {
+		dev_err(dev, "Failed to get ACPI device path\n");
+		return;
+	}
+
+	dev_info(dev, "ACPI Path: %s\n", (char *)buffer.pointer);
+
+	kfree(buffer.pointer);
+}
+
 /* Probe */
 static int fnlock_probe(struct platform_device *pdev)
 {
 	struct fnlock_data *data;
 	int ret;
+	struct acpi_device *adev;
+	acpi_handle handle;
+	const char *hid;
+	const char *uid;
 
 	dev_info(&pdev->dev, "probe: ACPI matched FnLock device: %s\n", dev_name(&pdev->dev));
 	dev_info(&pdev->dev, "probe: fnlock driver start probe\n");
+
+	/* Get ACPI companion */
+	adev = ACPI_COMPANION(&pdev->dev);
+	if (!adev) {
+		dev_err(&pdev->dev, "No ACPI companion found\n");
+		return -ENODEV;
+	}
+
+	/* Get ACPI HID */
+	hid = acpi_device_hid(adev);
+
+	/* Get ACPI UID */
+	uid = acpi_device_uid(adev);
+
+	/* Get ACPI handle */
+	handle = ACPI_HANDLE(&pdev->dev);
+
+	dev_info(&pdev->dev, "ACPI HID: %s\n", hid ? hid : "(none)");
+	dev_info(&pdev->dev, "ACPI UID: %s\n", uid ? uid : "(none)");
+	dev_info(&pdev->dev, "ACPI Handle: %p\n", handle);
+
+	if (handle)
+		fnlock_print_acpi_path(&pdev->dev, handle);
 
 	data = devm_kzalloc(&pdev->dev, sizeof(*data), GFP_KERNEL);
 	if (!data)
@@ -238,7 +286,6 @@ static int fnlock_probe(struct platform_device *pdev)
 		platform_set_drvdata(pdev, NULL);
 		return ret;
 	}
-
 
 	/* allow auto runtime suspend after idle 10000ms */
 	pm_runtime_set_autosuspend_delay(&pdev->dev, FNLOCK_AUTOSUSPEND_DELAY_MS);
