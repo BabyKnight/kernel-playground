@@ -215,6 +215,7 @@ static int fnlock_probe(struct platform_device *pdev)
 	struct fnlock_data *data;
 	int ret;
 
+	dev_info(&pdev->dev, "probe: ACPI matched FnLock device: %s\n", dev_name(&pdev->dev));
 	dev_info(&pdev->dev, "probe: fnlock driver start probe\n");
 
 	data = devm_kzalloc(&pdev->dev, sizeof(*data), GFP_KERNEL);
@@ -366,14 +367,12 @@ static const struct dev_pm_ops fnlock_pm_ops = {
 	.runtime_resume = fnlock_runtime_resume,
 };
 
-/*
 static const struct acpi_device_id fnlock_acpi_match[] = {
-	{ "DELL0033", 0 },
+	{ "VFNK0001", 0 },
 	{  }
 };
 
 MODULE_DEVICE_TABLE(acpi, fnlock_acpi_match);
-*/
 
 static const struct dmi_system_id fnlock_dmi_table[] = {
 	{
@@ -394,7 +393,8 @@ static struct platform_driver fnlock_driver = {
 
 	.driver = {
 		.name = FNLOCK_DEVICE_NAME,
-		//.acpi_match_table = fnlock_acpi_match,
+		.acpi_match_table = fnlock_acpi_match,
+		/* enable sysfs interface */
 		.dev_groups = fnlock_groups,
 		.pm = &fnlock_pm_ops,
 	},
