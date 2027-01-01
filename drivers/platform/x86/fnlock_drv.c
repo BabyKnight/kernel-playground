@@ -36,6 +36,89 @@ struct fnlock_data {
 	bool suspended;
 };
 
+/* ACPI Method Helper */
+
+/* acpi namespace path helper */
+static void fnlock_print_acpi_path(struct device *dev, acpi_handle handle)
+{
+	struct acpi_buffer buffer = {
+		.length = ACPI_ALLOCATE_BUFFER,
+		.pointer = NULL,
+	};
+	acpi_status status;
+
+	status = acpi_get_name(handle, ACPI_FULL_PATHNAME, &buffer);
+	if (ACPI_FAILURE(status)) {
+		dev_err(dev, "Failed to get ACPI device path\n");
+		return;
+	}
+
+	dev_info(dev, "ACPI Path: %s\n", (char *)buffer.pointer);
+
+	kfree(buffer.pointer);
+}
+
+/* call acpi method to get fnlock status */
+static int fnlock_get_status(struct device *dev, acpi_handle handle)
+{
+	union acpi_object output;
+	struct acpi_buffer result = {
+		.length = sizeof(output),
+		.pointer = &output,
+	};
+	acpi_status status;
+
+	status = acpi_evaluate_object(handle, "GFNK", NULL, &result);
+
+	if (ACPI_FAILURE(status)) {
+		dev_err(dev, "Failed to execute ACPI method GFNK: 0x%x\n", status);
+		return -EIO;
+	}
+
+	if (output.type != ACPI_TYPE_INTEGER) {
+		dev_err(dev, "GFNK method returned non-integer object\n");
+		return -EINVAL;
+	}
+
+	dev_info(dev, "GFNK method returned: %llu\n", output.integer.value);
+
+	return 0;
+}
+
+/* call acpi method to set fnlock status */
+static int fnlock_set_status(struct device *dev, acpi_handle handle, unsigned long long input_value)
+{
+	acpi_status status;
+
+	union acpi_object arg;
+	struct acpi_object_list input;
+	struct acpi_buffer output = {
+		.length = ACPI_ALLOCATE_BUFFER,
+		.pointer = NULL,
+	};
+
+	arg.type = ACPI_TYPE_INTEGER;
+	arg.integer.value = input_value;
+
+	input.count = 1;
+	input.pointer = &arg;
+
+	if (input_value > 1)
+		return -EINVAL;
+
+	status = acpi_evaluate_object(handle, "SFNK", &input, &output);
+
+	if (ACPI_FAILURE(status))
+		return status;
+
+	if (!output.pointer)
+		return AE_NULL_OBJECT;
+
+	ACPI_FREE(output.pointer);
+
+	return AE_OK;
+}
+
 /* Runtime PM helper */
 static int fnlock_runtime_get(struct device *dev)
 {
@@ -210,86 +293,7 @@ static struct attribute *fnlock_attrs[] = {
 
 ATTRIBUTE_GROUPS(fnlock);
 
-/* acpi namespace path helper */
-static void fnlock_print_acpi_path(struct device *dev, acpi_handle handle)
-{
-	struct acpi_buffer buffer = {
-		.length = ACPI_ALLOCATE_BUFFER,
-		.pointer = NULL,
-	};
-	acpi_status status;
 
-	status = acpi_get_name(handle, ACPI_FULL_PATHNAME, &buffer);
-	if (ACPI_FAILURE(status)) {
-		dev_err(dev, "Failed to get ACPI device path\n");
-		return;
-	}
-
-	dev_info(dev, "ACPI Path: %s\n", (char *)buffer.pointer);
-
-	kfree(buffer.pointer);
-}
-
-/* call acpi method to get fnlock status */
-static int fnlock_get_status(struct device *dev, acpi_handle handle)
-{
-	union acpi_object output;
-	struct acpi_buffer result = {
-		.length = sizeof(output),
-		.pointer = &output,
-	};
-	acpi_status status;
-
-	status = acpi_evaluate_object(handle, "GFNK", NULL, &result);
-
-	if (ACPI_FAILURE(status)) {
-		dev_err(dev, "Failed to execute ACPI method GFNK: 0x%x\n", status);
-		return -EIO;
-	}
-
-	if (output.type != ACPI_TYPE_INTEGER) {
-		dev_err(dev, "GFNK method returned non-integer object\n");
-		return -EINVAL;
-	}
-
-	dev_info(dev, "GFNK method returned: %llu\n", output.integer.value);
-
-	return 0;
-}
-
-/* call acpi method to set fnlock status */
-static int fnlock_set_status(struct device *dev, acpi_handle handle, unsigned long long input_value)
-{
-	acpi_status status;
-
-	union acpi_object arg;
-	struct acpi_object_list input;
-	struct acpi_buffer output = {
-		.length = ACPI_ALLOCATE_BUFFER,
-		.pointer = NULL,
-	};
-
-	arg.type = ACPI_TYPE_INTEGER;
-	arg.integer.value = input_value;
-
-	input.count = 1;
-	input.pointer = &arg;
-
-	if (input_value > 1)
-		return -EINVAL;
-
-	status = acpi_evaluate_object(handle, "SFNK", &input, &output);
-
-	if (ACPI_FAILURE(status))
-		return status;
-
-	if (!output.pointer)
-		return AE_NULL_OBJECT;
-
-	ACPI_FREE(output.pointer);
-
-	return AE_OK;
-}
 
 /* Probe */
 static int fnlock_probe(struct platform_device *pdev)
