@@ -224,12 +224,21 @@ static ssize_t current_value_store(struct device *dev, struct device_attribute *
 	current_state = data->state;
 
 	if (sysfs_streq(buf, "Enabled")) {
+		/* Do nothing if alreay in the same state in driver data */
+		if (data->state == FNLOCK_ENABLED) {
+			dev_info(dev, "Nothing to do. FnLock state in driver data alreay: Enabled.\n");
+			return 0;
+		}
 		ret = fnlock_set_status(dev,  1);
 		if (ret)
 			return ret;
 		/* Only update driver data when ACPI update HW state success */
 		data->state = FNLOCK_ENABLED;
 	} else if (sysfs_streq(buf, "Disabled")) {
+		if (data->state == FNLOCK_DISABLED) {
+			dev_info(dev, "Nothing to do. FnLock state in driver data alreay: Disabled.\n");
+			return 0;
+		}
 		ret = fnlock_set_status(dev,  0);
 		if (ret)
 			return ret;
