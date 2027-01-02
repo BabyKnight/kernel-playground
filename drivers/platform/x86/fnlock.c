@@ -39,27 +39,53 @@ struct fnlock_data {
 /* ACPI Method Helper */
 
 /* acpi namespace path helper */
-static void fnlock_print_acpi_path(struct device *dev, acpi_handle handle)
+static void fnlock_print_acpi_dev_info(struct device *dev)
 {
+	struct acpi_device *adev;
 	struct acpi_buffer buffer = {
 		.length = ACPI_ALLOCATE_BUFFER,
 		.pointer = NULL,
 	};
+	const char *hid;
+	const char *uid;
 	acpi_status status;
+	acpi_handle handle;
 
-	status = acpi_get_name(handle, ACPI_FULL_PATHNAME, &buffer);
-	if (ACPI_FAILURE(status)) {
-		dev_err(dev, "Failed to get ACPI device path\n");
-		return;
+	/* Get ACPI companion */
+	adev = ACPI_COMPANION(dev);
+	if (!adev) {
+		dev_err(dev, "No ACPI companion found\n");
+		return; // -ENODEV
 	}
 
-	dev_info(dev, "ACPI Path: %s\n", (char *)buffer.pointer);
+	/* Get ACPI HID */
+	hid = acpi_device_hid(adev);
+	dev_info(dev, "ACPI HID: %s\n", hid ? hid : "(none)");
 
-	kfree(buffer.pointer);
+	/* Get ACPI UID */
+	uid = acpi_device_uid(adev);
+	dev_info(dev, "ACPI UID: %s\n", uid ? uid : "(none)");
+
+	/* Get ACPI handle */
+	handle = ACPI_HANDLE(dev);
+
+	if (handle) {
+		dev_info(dev, "ACPI Handle: %p\n", handle);
+
+		/* Get ACPI Path */
+		status = acpi_get_name(handle, ACPI_FULL_PATHNAME, &buffer);
+		if (ACPI_FAILURE(status)) {
+			dev_err(dev, "Failed to get ACPI device path\n");
+			return;
+		}
+		dev_info(dev, "ACPI Path: %s\n", (char *)buffer.pointer);
+		// kfree(buffer.pointer);
+		ACPI_FREE(buffer.pointer);
+	}
 }
 
 /* call acpi method to get fnlock status */
-static int fnlock_get_status(struct device *dev, acpi_handle handle)
+static int fnlock_get_status(struct device *dev)
 {
 	union acpi_object output;
 	struct acpi_buffer result = {
@@ -67,6 +93,11 @@ static int fnlock_get_status(struct device *dev, acpi_handle handle)
 		.pointer = &output,
 	};
 	acpi_status status;
+	acpi_handle handle;
+
+	handle = ACPI_HANDLE(dev);
+	if (!handle)
+		return -EINVAL;
 
 	status = acpi_evaluate_object(handle, "GFNK", NULL, &result);
 
@@ -86,9 +117,10 @@ static int fnlock_get_status(struct device *dev, acpi_handle handle)
 }
 
 /* call acpi method to set fnlock status */
-static int fnlock_set_status(struct device *dev, acpi_handle handle, unsigned long long input_value)
+static int fnlock_set_status(struct device *dev, unsigned long long input_value)
 {
 	acpi_status status;
+	acpi_handle handle;
 
 	union acpi_object arg;
 	struct acpi_object_list input;
@@ -104,6 +136,10 @@ static int fnlock_set_status(struct device *dev, acpi_handle handle, unsigned lo
 	input.pointer = &arg;
 
 	if (input_value > 1)
+		return -EINVAL;
+
+	handle = ACPI_HANDLE(dev);
+	if (!handle)
 		return -EINVAL;
 
 	status = acpi_evaluate_object(handle, "SFNK", &input, &output);
@@ -300,45 +336,19 @@ static int fnlock_probe(struct platform_device *pdev)
 {
 	struct fnlock_data *data;
 	int ret;
-	struct acpi_device *adev;
-	acpi_handle handle;
-	const char *hid;
-	const char *uid;
 
 	dev_info(&pdev->dev, "probe: ACPI matched FnLock device: %s\n", dev_name(&pdev->dev));
 	dev_info(&pdev->dev, "probe: fnlock driver start probe\n");
 
-	/* Get ACPI companion */
-	adev = ACPI_COMPANION(&pdev->dev);
-	if (!adev) {
-		dev_err(&pdev->dev, "No ACPI companion found\n");
-		return -ENODEV;
-	}
+	fnlock_print_acpi_dev_info(&pdev->dev);
 
-	/* Get ACPI HID */
-	hid = acpi_device_hid(adev);
+	/* Execute ACPI Method: SFNK */
+	fnlock_set_status(&pdev->dev,  1);
 
-	/* Get ACPI UID */
-	uid = acpi_device_uid(adev);
-
-	/* Get ACPI handle */
-	handle = ACPI_HANDLE(&pdev->dev);
-
-	dev_info(&pdev->dev, "ACPI HID: %s\n", hid ? hid : "(none)");
-	dev_info(&pdev->dev, "ACPI UID: %s\n", uid ? uid : "(none)");
-	dev_info(&pdev->dev, "ACPI Handle: %p\n", handle);
-
-	if (handle){
-		fnlock_print_acpi_path(&pdev->dev, handle);
-
-		/* Execute ACPI Method: SFNK */
-		fnlock_set_status(&pdev->dev, handle, 1);
-
-		/* Execute ACPI Method: GFNK */
-		fnlock_get_status(&pdev->dev, handle);
-		fnlock_set_status(&pdev->dev, handle, 0);
-		fnlock_get_status(&pdev->dev, handle);
-	}
+	/* Execute ACPI Method: GFNK */
+	fnlock_get_status(&pdev->dev);
+	fnlock_set_status(&pdev->dev, 0);
+	fnlock_get_status(&pdev->dev);
 
 	data = devm_kzalloc(&pdev->dev, sizeof(*data), GFP_KERNEL);
 	if (!data)
