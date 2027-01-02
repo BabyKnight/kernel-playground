@@ -1,6 +1,6 @@
-obj-m += fn_lock.o
+obj-m += fnlock_poc.o
 obj-m += fnlock_dev.o
-obj-m += fnlock_drv.o
+obj-m += fnlock.o
 
 KDIR := /lib/modules/$(shell uname -r)/build
 PWD := $(shell pwd)
