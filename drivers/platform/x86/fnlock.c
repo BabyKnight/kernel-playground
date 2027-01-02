@@ -153,6 +153,8 @@ static int fnlock_set_status(struct device *dev, unsigned long long input_value)
 
 	ACPI_FREE(output.pointer);
 
+	dev_info(dev, "SFNK method to update HW state successful: %llu\n", input_value);
+
 	return AE_OK;
 }
 
@@ -180,6 +182,9 @@ static void fnlock_runtime_put(struct device *dev)
 /* Sysfs callbacks */
 static ssize_t current_value_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
+	/* Keep the status in driver data sync with hw status
+	 * and only query driver data when getting status
+	 */
 	struct fnlock_data *data = dev_get_drvdata(dev);
 	ssize_t ret;
 
@@ -202,6 +207,7 @@ static ssize_t current_value_store(struct device *dev, struct device_attribute *
 {
 	struct fnlock_data *data = dev_get_drvdata(dev);
 	int ret;
+	enum fnlock_state current_state;
 
 	ret = fnlock_runtime_get(dev);
 	if (ret < 0)
@@ -215,9 +221,18 @@ static ssize_t current_value_store(struct device *dev, struct device_attribute *
 		return -EBUSY;
 	}
 
+	current_state = data->state;
+
 	if (sysfs_streq(buf, "Enabled")) {
+		ret = fnlock_set_status(dev,  1);
+		if (ret)
+			return ret;
+		/* Only update driver data when ACPI update HW state success */
 		data->state = FNLOCK_ENABLED;
 	} else if (sysfs_streq(buf, "Disabled")) {
+		ret = fnlock_set_status(dev,  0);
+		if (ret)
+			return ret;
 		data->state = FNLOCK_DISABLED;
 	} else {
 		mutex_unlock(&data->lock);
