@@ -85,7 +85,7 @@ static void fnlock_print_acpi_dev_info(struct device *dev)
 }
 
 /* call acpi method to get fnlock status */
-static int fnlock_get_status(struct device *dev, int *hw_status)
+static int fnlock_get_status(struct device *dev, int *hw_state)
 {
 	union acpi_object output;
 	struct acpi_buffer result = {
@@ -111,8 +111,8 @@ static int fnlock_get_status(struct device *dev, int *hw_status)
 		return -EINVAL;
 	}
 
-	*hw_status = output.integer.value;
-	dev_info(dev, "GFNK method returned: %d\n", *hw_status);
+	*hw_state = output.integer.value;
+	dev_info(dev, "GFNK method returned: %d\n", *hw_state);
 
 	return 0;
 }
@@ -182,8 +182,8 @@ static void fnlock_runtime_put(struct device *dev)
 /* Sysfs callbacks */
 static ssize_t current_value_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
-	/* Keep the status in driver data sync with hw status
-	 * and only query driver data when getting status
+	/* Keep the state in driver data sync with hw state
+	 * and only query driver data when getting state
 	 */
 	struct fnlock_data *data = dev_get_drvdata(dev);
 	ssize_t ret;
@@ -351,7 +351,7 @@ ATTRIBUTE_GROUPS(fnlock);
 static int fnlock_probe(struct platform_device *pdev)
 {
 	struct fnlock_data *data;
-	int hw_status;
+	int hw_state;
 	int ret;
 
 	dev_info(&pdev->dev, "probe: ACPI matched FnLock device: %s\n", dev_name(&pdev->dev));
@@ -362,13 +362,13 @@ static int fnlock_probe(struct platform_device *pdev)
 
 	/* Get initial HW status by executing ACPI AML method: GFNK*/
 	dev_info(&pdev->dev, "probe: Get initial HW status and initialize driver data\n");
-	ret = fnlock_get_status(&pdev->dev, &hw_status);
+	ret = fnlock_get_status(&pdev->dev, &hw_state);
 	if (ret) {
-		/* If get HW init status failed, set the default HW status as Enabled */
+		/* If get HW init status failed, set the default HW state as Enabled */
 		ret = fnlock_set_status(&pdev->dev,  1);
 		if (ret)
 			return ret;
-		hw_status = FNLOCK_ENABLED;
+		hw_state = FNLOCK_ENABLED;
 	}
 
 	/* Init status in driver data */
@@ -377,7 +377,7 @@ static int fnlock_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	// data->state = FNLOCK_DISABLED;
-	data->state = hw_status;
+	data->state = hw_state;
 	data->suspended = false;
 	mutex_init(&data->lock);
 
